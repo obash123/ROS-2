@@ -5,7 +5,7 @@ Start the obstacle course: Gazebo, the robot, localization, Nav2 and RViz.
 
 Order of events:
     1. Gazebo loads the course and spawns the robot (yahboom_rosmaster_gazebo).
-    2. The EKF fuses wheel odometry and IMU into odom -> base_footprint.
+    2. The wheel controller starts and publishes odometry (odom -> base_footprint).
     3. wait_for_robot.py waits until lidar and odometry are flowing.
     4. The Nav2 nodes start, and the lifecycle manager activates them in order.
 """
@@ -37,13 +37,6 @@ NAV2_NODES = [
 ]
 
 
-def include(package, launch_file, arguments, **kwargs):
-    """Include another package's launch file."""
-    path = os.path.join(get_package_share_directory(package), 'launch', launch_file)
-    return IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(path), launch_arguments=arguments.items(), **kwargs)
-
-
 def generate_launch_description():
     share = get_package_share_directory('rosmaster_obstacle_course')
     navigation_share = get_package_share_directory('yahboom_rosmaster_navigation')
@@ -67,16 +60,19 @@ def generate_launch_description():
     ]
     sim_time = {'use_sim_time': True}
 
-    gazebo = include('yahboom_rosmaster_gazebo', 'yahboom_rosmaster.gazebo.launch.py', {
+    gazebo_launch = os.path.join(get_package_share_directory('yahboom_rosmaster_gazebo'),
+                                 'launch', 'yahboom_rosmaster.gazebo.launch.py')
+    gazebo = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(gazebo_launch), launch_arguments={
         # An absolute path overrides the package's own worlds folder.
         'world_file': LaunchConfiguration('world'),
         'headless': LaunchConfiguration('headless'),
         'use_rviz': 'false',
-        # The EKF publishes odom -> base_footprint instead. Two publishers would fight.
-        'enable_odom_tf': 'false',
-    })
-    ekf = include('yahboom_rosmaster_localization', 'ekf_gazebo.launch.py',
-                  {'use_sim_time': 'true'})
+        # Use the wheel odometry directly. The upstream EKF under-reports sideways
+        # motion (0.48 m for a 0.76 m strafe), which is enough to clip a pole, and
+        # its position estimate can blow up to absurd values.
+        'enable_odom_tf': 'true',
+    }.items())
 
     nav2 = [
         Node(package=package, executable=name, name=name, output='screen',
@@ -107,6 +103,6 @@ def generate_launch_description():
                 parameters=[sim_time], condition=IfCondition(LaunchConfiguration('use_rviz')))
 
     return LaunchDescription(arguments + [
-        gazebo, ekf, rviz, wait_for_robot,
+        gazebo, rviz, wait_for_robot,
         RegisterEventHandler(OnProcessExit(target_action=wait_for_robot, on_exit=start_nav2)),
     ])
