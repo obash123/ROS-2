@@ -3,10 +3,8 @@
 Exit once the simulated robot is ready for Nav2.
 
 Ready means that lidar scans, wheel odometry and the odom -> base_footprint
-transform are all arriving. Wheel odometry is checked on its own because the EKF
-already publishes the transform from the IMU before the wheel controller is up.
-The launch file starts Nav2 when this exits, so a slow Gazebo start cannot make
-Nav2 give up.
+transform are all arriving. The launch file starts Nav2 when this exits, so a
+slow Gazebo start cannot make Nav2 give up.
 """
 import sys
 import time
