@@ -2,6 +2,10 @@
 
 Simulation and navigation experimentation for the Yahboom ROSMASTER X3 mecanum-wheeled robot, built on ROS2 Jazzy and Gazebo (Harmonic).
 
+![The simulated robot driving autonomously between the boxes and poles in Gazebo](docs/demo.gif)
+
+*An autonomous run of `run_course.py` in Gazebo, shown at 4x speed. This run reached all nine waypoints in 66.5 s.*
+
 ## Overview
 
 This project builds on [automaticaddison/yahboom_rosmaster](https://github.com/automaticaddison/yahboom_rosmaster), a ROS2 Jazzy simulation package for the ROSMASTER X3, extending it with a custom obstacle course environment for testing autonomous navigation.
@@ -34,7 +38,7 @@ This repo is a ROS 2 package named `rosmaster_obstacle_course`.
 - [x] SLAM mapping of the obstacle course completed (`slam_toolbox`), map saved for reuse
 - [x] Nav2 (AMCL + costmaps + planner) integration for autonomous navigation
 - [x] Scripted multi-waypoint autonomous run through the full course
-- [ ] Recorded demo
+- [x] Recorded demo
 
 ## Running it
 
