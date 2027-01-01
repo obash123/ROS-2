@@ -3,9 +3,8 @@
 
 Start the simulation and Nav2 first, then in another terminal:
 
-    python3 run_course.py               start -> finish
-    python3 run_course.py --back        finish -> start
-    python3 run_course.py --set-start   also tell AMCL the robot is at the start
+    ros2 run rosmaster_obstacle_course run_course.py          start -> finish
+    ros2 run rosmaster_obstacle_course run_course.py --back   finish -> start
 
 Press Ctrl+C to stop the robot.
 """
@@ -17,6 +16,9 @@ import time
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
+from rclpy.parameter import Parameter
+from rclpy.signals import SignalHandlerOptions
+from rclpy.utilities import remove_ros_args
 
 # Places to visit, in order: (name, x, y) in metres in the map frame.
 # The map origin is where the robot spawns, so these match the positions in
@@ -77,23 +79,21 @@ def run(navigator, route, yaw):
 def main():
     parser = argparse.ArgumentParser(description='Autonomous obstacle course run')
     parser.add_argument('--back', action='store_true', help='drive finish to start')
-    parser.add_argument('--set-start', action='store_true',
-                        help='tell AMCL the robot is at the start position')
-    args = parser.parse_args()
+    args = parser.parse_args(remove_ros_args(sys.argv)[1:])
 
     route, yaw = WAYPOINTS, 0.0
     if args.back:
         route, yaw = WAYPOINTS[-2::-1] + [START], math.pi
 
-    rclpy.init()
+    # Leave Ctrl+C to Python, so ROS is still running when we cancel the goal.
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     navigator = BasicNavigator()
+    navigator.set_parameters([Parameter('use_sim_time', value=True)])  # Gazebo's clock
     finished = False
     try:
-        if args.set_start:
-            navigator.setInitialPose(make_pose(navigator, START[1], START[2], 0.0))
-        # The localizer name only controls whether this call also resets the
-        # robot's position to (0, 0). Naming a non-AMCL one skips that reset,
-        # so --back works from the finish.
+        # Nav2's config already tells AMCL where the robot starts. By default this
+        # call would tell it again, which is wrong if the robot has since moved.
+        # Naming a different localizer skips that, so --back works.
         navigator.waitUntilNav2Active(localizer='robot_localization')
         finished = run(navigator, route, yaw)
     except KeyboardInterrupt:

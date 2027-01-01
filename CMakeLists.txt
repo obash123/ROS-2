@@ -12,6 +12,7 @@ install(FILES obstacle_course.world
 install(PROGRAMS
   scripts/generate_map.py
   scripts/go_to_goal.py
+  scripts/run_course.py
   scripts/wait_for_robot.py
   DESTINATION lib/${PROJECT_NAME})
 
