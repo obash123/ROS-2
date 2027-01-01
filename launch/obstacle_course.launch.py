@@ -103,6 +103,8 @@ def generate_launch_description():
                 parameters=[sim_time], condition=IfCondition(LaunchConfiguration('use_rviz')))
 
     return LaunchDescription(arguments + [
-        gazebo, rviz, wait_for_robot,
+        # RViz must come before Gazebo: the use_rviz=false passed to the Gazebo
+        # launch file also overwrites this file's own use_rviz from then on.
+        rviz, gazebo, wait_for_robot,
         RegisterEventHandler(OnProcessExit(target_action=wait_for_robot, on_exit=start_nav2)),
     ])
