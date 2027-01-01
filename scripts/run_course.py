@@ -93,8 +93,8 @@ def main():
     try:
         # Nav2's config already tells AMCL where the robot starts. By default this
         # call would tell it again, which is wrong if the robot has since moved.
-        # Naming a different localizer skips that, so --back works.
-        navigator.waitUntilNav2Active(localizer='robot_localization')
+        # Waiting on map_server instead of amcl skips that, so --back works.
+        navigator.waitUntilNav2Active(localizer='map_server')
         finished = run(navigator, route, yaw)
     except KeyboardInterrupt:
         print('Stopping the robot')
