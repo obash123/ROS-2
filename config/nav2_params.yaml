@@ -1,0 +1,306 @@
+# Nav2 settings for the ROSMASTER X3 on the obstacle course.
+#
+# Frames:   map -> odom -> base_footprint -> base_link -> laser_frame
+#           AMCL publishes map -> odom, the EKF publishes odom -> base_footprint.
+# Velocity: controller -> cmd_vel_nav -> velocity smoother -> cmd_vel_smoothed
+#           -> collision monitor -> /mecanum_drive_controller/cmd_vel (TwistStamped)
+
+map_server:
+  ros__parameters:
+    use_sim_time: true
+    yaml_filename: ""  # filled in by the launch file's map argument
+
+# Localization: where is the robot on the map?
+amcl:
+  ros__parameters:
+    use_sim_time: true
+    # Start localized at the spawn pose, so no "2D Pose Estimate" click is needed.
+    set_initial_pose: true
+    initial_pose: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}
+    global_frame_id: map
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    scan_topic: scan
+    robot_model_type: nav2_amcl::OmniMotionModel  # mecanum wheels can move sideways
+    # Expected odometry noise
+    alpha1: 0.1
+    alpha2: 0.1
+    alpha3: 0.1
+    alpha4: 0.1
+    alpha5: 0.1
+    laser_model_type: likelihood_field
+    # The course is open ground with a few small objects, so most beams hit
+    # nothing. Use many of the lidar's 720 beams or the thin poles are missed.
+    max_beams: 360
+    laser_max_range: 12.0
+    laser_min_range: 0.2
+    laser_likelihood_max_dist: 1.0
+    sigma_hit: 0.1
+    z_hit: 0.7
+    z_rand: 0.3
+    min_particles: 500
+    max_particles: 2000
+    update_min_d: 0.05
+    update_min_a: 0.05
+    transform_tolerance: 1.0
+    tf_broadcast: true
+
+# Runs the behavior tree: plan, follow, and recover when stuck.
+bt_navigator:
+  ros__parameters:
+    use_sim_time: true
+    global_frame: map
+    robot_base_frame: base_footprint
+    odom_topic: /odometry/filtered
+    navigators: [navigate_to_pose, navigate_through_poses]
+    navigate_to_pose:
+      plugin: nav2_bt_navigator::NavigateToPoseNavigator
+    navigate_through_poses:
+      plugin: nav2_bt_navigator::NavigateThroughPosesNavigator
+
+# Global planner: shortest safe path on the map.
+planner_server:
+  ros__parameters:
+    use_sim_time: true
+    planner_plugins: [GridBased]
+    GridBased:
+      plugin: nav2_navfn_planner::NavfnPlanner
+      tolerance: 0.2
+      use_astar: false
+      allow_unknown: false
+
+# Local controller: turns the path into wheel-friendly velocities.
+controller_server:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true
+    odom_topic: /odometry/filtered
+    controller_frequency: 10.0
+    failure_tolerance: 1.0
+    progress_checker_plugins: [progress_checker]
+    goal_checker_plugins: [goal_checker]
+    controller_plugins: [FollowPath]
+    progress_checker:
+      plugin: nav2_controller::SimpleProgressChecker
+      required_movement_radius: 0.2
+      movement_time_allowance: 15.0
+    goal_checker:
+      plugin: nav2_controller::SimpleGoalChecker
+      stateful: true
+      xy_goal_tolerance: 0.15
+      yaw_goal_tolerance: 0.25
+    FollowPath:
+      plugin: nav2_mppi_controller::MPPIController
+      motion_model: Omni
+      # Simulates batch_size random trajectories, each 30 x 0.1 s = 3 s long.
+      time_steps: 30
+      model_dt: 0.1
+      batch_size: 1000
+      iteration_count: 1
+      temperature: 0.3
+      gamma: 0.015
+      prune_distance: 1.5
+      transform_tolerance: 0.2
+      # Speed limits (m/s and rad/s) and accelerations
+      vx_max: 0.4
+      vx_min: -0.2
+      vy_max: 0.3
+      wz_max: 1.2
+      ax_max: 1.0
+      ax_min: -1.0
+      ay_max: 1.0
+      az_max: 2.5
+      # How widely the random trajectories spread
+      vx_std: 0.15
+      vy_std: 0.15
+      wz_std: 0.3
+      visualize: false
+      critics: [ConstraintCritic, CostCritic, GoalCritic, GoalAngleCritic,
+                PathAlignCritic, PathFollowCritic, PathAngleCritic,
+                PreferForwardCritic, TwirlingCritic]
+      ConstraintCritic: {enabled: true, cost_power: 1, cost_weight: 4.0}
+      CostCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 3.81
+        critical_cost: 300.0
+        collision_cost: 1000000.0
+        consider_footprint: false  # the robot is modelled as a circle
+        near_goal_distance: 0.5
+        trajectory_point_step: 1
+      GoalCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 0.8}
+      GoalAngleCritic: {enabled: true, cost_power: 1, cost_weight: 3.0, threshold_to_consider: 0.4}
+      PathAlignCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 14.0
+        max_path_occupancy_ratio: 0.05
+        trajectory_point_step: 3
+        threshold_to_consider: 0.4
+        offset_from_furthest: 10
+        use_path_orientations: false
+      PathFollowCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 5.0
+        offset_from_furthest: 5
+        threshold_to_consider: 0.8
+      PathAngleCritic:
+        enabled: true
+        cost_power: 1
+        cost_weight: 2.0
+        offset_from_furthest: 4
+        threshold_to_consider: 0.4
+        max_angle_to_furthest: 1.0
+        mode: 0
+      PreferForwardCritic: {enabled: true, cost_power: 1, cost_weight: 5.0, threshold_to_consider: 0.4}
+      TwirlingCritic: {enabled: true, twirling_cost_power: 1, twirling_cost_weight: 10.0}
+
+# Costmaps. robot_radius covers the robot's furthest corner, which is 0.207 m
+# from base_footprint at the rear. Do not add Nav2's DenoiseLayer here: a pole
+# is 3 cm wide, fills a single cell, and would be filtered out as noise.
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      use_sim_time: true
+      global_frame: odom
+      robot_base_frame: base_footprint
+      update_frequency: 10.0
+      publish_frequency: 5.0
+      rolling_window: true
+      width: 4
+      height: 4
+      resolution: 0.05
+      robot_radius: 0.21
+      plugins: [obstacle_layer, inflation_layer]
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        observation_sources: scan
+        scan:
+          topic: /scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          inf_is_valid: true  # beams that hit nothing still clear old obstacles
+          obstacle_min_range: 0.2
+          obstacle_max_range: 3.0
+          raytrace_min_range: 0.2
+          raytrace_max_range: 3.5
+          max_obstacle_height: 2.0
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        inflation_radius: 0.45
+        cost_scaling_factor: 6.0
+      always_send_full_costmap: true
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      use_sim_time: true
+      global_frame: map
+      robot_base_frame: base_footprint
+      update_frequency: 2.0
+      publish_frequency: 1.0
+      resolution: 0.05
+      robot_radius: 0.21
+      track_unknown_space: true
+      plugins: [static_layer, obstacle_layer, inflation_layer]
+      static_layer:
+        plugin: nav2_costmap_2d::StaticLayer
+        map_subscribe_transient_local: true
+      obstacle_layer:
+        plugin: nav2_costmap_2d::ObstacleLayer
+        observation_sources: scan
+        scan:
+          topic: /scan
+          data_type: LaserScan
+          marking: true
+          clearing: true
+          inf_is_valid: true  # beams that hit nothing still clear old obstacles
+          obstacle_min_range: 0.2
+          obstacle_max_range: 3.0
+          raytrace_min_range: 0.2
+          raytrace_max_range: 3.5
+          max_obstacle_height: 2.0
+      inflation_layer:
+        plugin: nav2_costmap_2d::InflationLayer
+        inflation_radius: 0.45
+        cost_scaling_factor: 6.0
+      always_send_full_costmap: true
+
+# Recovery behaviors that the behavior tree uses when the robot is stuck.
+behavior_server:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true
+    local_costmap_topic: local_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_costmap_topic: global_costmap/costmap_raw
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: [spin, backup, drive_on_heading, wait]
+    spin: {plugin: nav2_behaviors::Spin}
+    backup: {plugin: nav2_behaviors::BackUp}
+    drive_on_heading: {plugin: nav2_behaviors::DriveOnHeading}
+    wait: {plugin: nav2_behaviors::Wait}
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.2
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 1.0
+    min_rotational_vel: 0.4
+    rotational_acc_lim: 2.5
+
+waypoint_follower:
+  ros__parameters:
+    use_sim_time: true
+    loop_rate: 10
+    stop_on_failure: false
+    waypoint_task_executor_plugin: wait_at_waypoint
+    wait_at_waypoint:
+      plugin: nav2_waypoint_follower::WaitAtWaypoint
+      enabled: true
+      waypoint_pause_duration: 0
+
+velocity_smoother:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true
+    smoothing_frequency: 20.0
+    feedback: OPEN_LOOP
+    odom_topic: /odometry/filtered
+    max_velocity: [0.4, 0.3, 1.2]
+    min_velocity: [-0.2, -0.3, -1.2]
+    max_accel: [1.0, 1.0, 2.5]
+    max_decel: [-1.0, -1.0, -2.5]
+    deadband_velocity: [0.0, 0.0, 0.0]
+    velocity_timeout: 1.0
+
+# Last check before the wheels: slows the robot if the lidar shows that it is
+# about to hit something, whatever the planner thinks.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    enable_stamped_cmd_vel: true
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_smoothed
+    cmd_vel_out_topic: /mecanum_drive_controller/cmd_vel
+    state_topic: collision_monitor_state
+    transform_tolerance: 0.2
+    source_timeout: 1.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: [FootprintApproach]
+    FootprintApproach:
+      type: circle
+      radius: 0.18
+      action_type: approach
+      time_before_collision: 0.6
+      simulation_time_step: 0.1
+      min_points: 4
+      visualize: false
+      enabled: true
+    observation_sources: [scan]
+    scan: {type: scan, topic: /scan, enabled: true}
